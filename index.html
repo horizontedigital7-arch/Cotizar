@@ -79,6 +79,7 @@ input.bad,select.bad{border-color:var(--neg)}
           <label class="opt"><input type="radio" name="paquete" value="Medio"><span><b>Medio</b> · hasta 20 personas · 3 horas<small>Lo mismo que el Básico, con más cócteles: hasta 4 por persona. Para quien quiere más variedad en la carta.</small></span></label>
           <label class="opt"><input type="radio" name="paquete" value="Premium"><span><b>Premium</b> · hasta 30 personas · 4 horas<small>La experiencia completa: hasta 5 cócteles por persona y una hora más de servicio. Para bodas, quince y eventos grandes.</small></span></label>
         </div>
+        <small id="sugerencia" style="display:block;margin-top:8px;color:var(--accent2)"></small>
         <small style="display:block;margin-top:8px;color:var(--muted)">El precio final depende de tus datos y de quién pone las bebidas. Te lo enviamos junto con la cotización.</small>
       </div>
     </div>
@@ -185,6 +186,57 @@ function buildMessage(d) {
   $('#chips').addEventListener('click', function (e) { var b = e.target.closest('.chip'); if (!b) return; var i = b.dataset.i; sel[i] = !sel[i]; b.classList.toggle('on', !!sel[i]); });
   all('input[name=bebidas]').forEach(function (r) { r.addEventListener('change', function () { $('#aportaBox').classList.toggle('hide', $('input[name=bebidas]:checked').value !== 'yo'); }); });
 
+
+  /* Borrador local + sugerencia de paquete + fecha válida */
+  var DRAFT_KEY = 'dmarcelos-cotizar-borrador-v1';
+  function hoyISO(){ var d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+  $('#fecha').min = hoyISO();
+  function paqueteSugerido(personas, horas){
+    var p=+personas||0, h=+horas||0;
+    if(!p) return '';
+    if(p<=15 && h<=3) return 'Básico';
+    if(p<=20 && h<=3) return 'Medio';
+    if(p<=30 && h<=4) return 'Premium';
+    return '';
+  }
+  function mostrarSugerencia(){
+    var sug = paqueteSugerido($('#personas').value, $('#horas').value);
+    var el = $('#sugerencia');
+    if(sug){ el.textContent = 'Según tus datos, te sugerimos el paquete ' + sug + '. Puedes elegir otro si prefieres.'; }
+    else if(+$('#personas').value>30){ el.textContent = 'Para más de 30 personas te preparamos una propuesta a medida.'; }
+    else el.textContent = '';
+    return sug;
+  }
+  function guardarBorrador(){
+    try{
+      var d = collect();
+      d._sel = Object.keys(sel).filter(function(k){return sel[k];}); d._cq = $('#cq').value;
+      d._aporta = checked('aporta'); d._extras = checked('extras');
+      localStorage.setItem(DRAFT_KEY, JSON.stringify(d));
+    }catch(e){}
+  }
+  function restaurarBorrador(){
+    try{
+      var raw = localStorage.getItem(DRAFT_KEY); if(!raw) return;
+      var d = JSON.parse(raw);
+      ['nombre','fecha','lugar','personas','horas','tipo','notas'].forEach(function(id){ if(d[id]) $('#'+id).value=d[id]; });
+      if(d._cq) $('#cq').value=d._cq;
+      function marcar(name, value){ all('input[name='+name+']').forEach(function(r){ r.checked = (r.value===value); }); }
+      function marcarVarios(name, vals){ vals=vals||[]; all('input[name='+name+']').forEach(function(r){ r.checked = vals.indexOf(r.value)>=0; }); }
+      if(d.paquete) marcar('paquete', d.paquete);
+      if(d.bebidas) marcar('bebidas', d.bebidas);
+      if(d.vasos) marcar('vasos', d.vasos);
+      marcarVarios('aporta', d._aporta); marcarVarios('extras', d._extras);
+      if(d._sel){ sel={}; d._sel.forEach(function(k){ sel[k]=true; }); }
+      $('#aportaBox').classList.toggle('hide', d.bebidas!=='yo');
+      chips();
+    }catch(e){}
+  }
+  restaurarBorrador();
+  mostrarSugerencia();
+  $('#f').addEventListener('input', function(){ guardarBorrador(); mostrarSugerencia(); });
+  $('#f').addEventListener('change', function(){ guardarBorrador(); mostrarSugerencia(); });
+  $('#chips').addEventListener('click', function(){ setTimeout(guardarBorrador,0); });
   function val(id) { return $(id).value.trim(); }
   function checked(name) { return all('input[name=' + name + ']:checked').map(function (c) { return c.value; }); }
   function collect() {
@@ -201,7 +253,7 @@ function buildMessage(d) {
     var miss = [];
     all('.bad').forEach(function (x) { x.classList.remove('bad'); });
     function need(ok, id, label) { if (!ok) { miss.push(label); if (id) $(id).classList.add('bad'); } }
-    need(d.nombre, '#nombre', 'tu nombre'); need(d.fecha, '#fecha', 'la fecha'); need(d.lugar, '#lugar', 'el lugar');
+    need(d.nombre, '#nombre', 'tu nombre'); need(d.fecha, '#fecha', 'la fecha'); need(!d.fecha || d.fecha >= hoyISO(), '#fecha', 'una fecha que no haya pasado'); need(d.lugar, '#lugar', 'el lugar');
     need(+d.personas > 0, '#personas', 'el número de personas'); need(d.bebidas, null, 'quién pone las bebidas'); need(d.vasos, null, 'el tipo de vasos');
     var box = $('#err');
     if (miss.length) { box.innerHTML = '<b>Falta:</b> ' + miss.join(', ') + '.'; box.classList.remove('hide'); box.scrollIntoView({ behavior: 'smooth', block: 'center' }); return false; }
